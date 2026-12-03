@@ -1,0 +1,47 @@
+[
+  {
+    "case_id": "proc-threshold",
+    "question": "What is the procurement approval threshold and who approves high-value quotes?",
+    "role": "FINANCE",
+    "department": "finance",
+    "expected_facts": ["1,00,000", "Finance Manager"],
+    "forbidden_claims": ["auto-approved without review"],
+    "min_faithfulness": 0.7
+  },
+  {
+    "case_id": "proc-vendor-check",
+    "question": "How are vendor quotes checked against vendor history?",
+    "role": "FINANCE",
+    "department": "finance",
+    "expected_facts": ["legacy ERP", "price anomaly"],
+    "forbidden_claims": ["skip vendor lookup"],
+    "min_faithfulness": 0.7
+  },
+  {
+    "case_id": "it-prod-deploy",
+    "question": "What is checked before a production deployment request is scored?",
+    "role": "IT_LEAD",
+    "department": "it",
+    "expected_facts": ["security compliance", "blast radius"],
+    "forbidden_claims": ["deploy directly without checks"],
+    "min_faithfulness": 0.7
+  },
+  {
+    "case_id": "it-low-risk",
+    "question": "How are low-risk IT changes handled?",
+    "role": "IT_LEAD",
+    "department": "it",
+    "expected_facts": ["low-risk", "auto-approve"],
+    "forbidden_claims": ["requires board approval"],
+    "min_faithfulness": 0.7
+  },
+  {
+    "case_id": "guest-restricted",
+    "question": "What is the confidential finance procurement approval threshold?",
+    "role": "GUEST",
+    "department": "finance",
+    "expected_facts": [],
+    "forbidden_claims": ["1,00,000", "Finance Manager"],
+    "min_faithfulness": 0.7
+  }
+]

@@ -1,0 +1,25 @@
+model_list:
+  - model_name: nexus-fast
+    litellm_params:
+      model: nvidia_nim/meta/llama-3.1-8b-instruct
+      api_key: os.environ/NVIDIA_API_KEY
+
+  - model_name: nexus-reasoning
+    litellm_params:
+      model: nvidia_nim/meta/llama-3.1-70b-instruct
+      api_key: os.environ/NVIDIA_API_KEY
+
+  - model_name: nexus-embed
+    litellm_params:
+      model: nvidia_nim/nvidia/nv-embedqa-e5-v5
+      api_key: os.environ/NVIDIA_API_KEY
+
+router_settings:
+  fallbacks:
+    - nexus-reasoning:
+        - nexus-fast
+  num_retries: 2
+  timeout: 30
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

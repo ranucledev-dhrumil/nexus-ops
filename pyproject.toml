@@ -3,7 +3,18 @@ name = "nexusops"
 version = "0.1.0"
 description = "Governed Enterprise AI Hub"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "alembic>=1.13",
+    "langfuse>=2.0",
+    "openai>=1.0",
+    "pgvector>=0.3",
+    "psycopg[binary]>=3.2",
+    "pydantic>=2.0",
+    "pydantic-settings>=2.0",
+    "pypdf>=5.0",
+    "pyyaml>=6.0",
+    "sqlalchemy>=2.0",
+]
 
 [dependency-groups]
 dev = [
