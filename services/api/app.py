@@ -1,10 +1,12 @@
 """FastAPI governance API with JWT Bearer auth, RBAC, and PII-masked audit logging."""
 
+import time
 from pathlib import Path
 from typing import Annotated, Any
 
 import jwt
 from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
@@ -15,7 +17,14 @@ from core.mcp_client import MCPToolClient
 from core.rag import HybridRetriever, PgVectorChunkStore
 from core.tracing import Tracer
 from core.workflow_engine import create_sqlite_checkpointer
-from services.governance import AuditLogger, TokenClaims, authorize_tool, verify_token
+from services.governance import (
+    AuditLogger,
+    OpsTracker,
+    TokenClaims,
+    authorize_tool,
+    issue_token,
+    verify_token,
+)
 from services.legacy_erp import LegacyERPService
 from services.legacy_erp.db import create_erp_engine, get_erp_session_factory
 from services.mcp_servers import create_erp_mcp, create_it_change_mcp
@@ -47,6 +56,14 @@ class RagQueryBody(BaseModel):
     top_k: int = 5
 
 
+class DevTokenBody(BaseModel):
+    """Request body for local dev persona token issuance."""
+
+    sub: str
+    role: str
+    department: str
+
+
 def _build_default_dependencies(
     settings: Settings,
 ) -> tuple[WorkflowRunner, AuditLogger]:
@@ -75,6 +92,7 @@ def create_app(
     settings: Settings | None = None,
     runner: WorkflowRunner | None = None,
     audit_logger: AuditLogger | None = None,
+    ops_tracker: OpsTracker | None = None,
 ) -> FastAPI:
     """Create and configure the NexusOps FastAPI governance application."""
     cfg = settings or get_settings()
@@ -85,8 +103,16 @@ def create_app(
     else:
         active_runner = runner
         active_audit = audit_logger
+    active_ops = ops_tracker or OpsTracker()
 
     app = FastAPI(title="NexusOps Governance API", version="0.1.0")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     def get_current_claims(
         credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
@@ -139,6 +165,7 @@ def create_app(
             if wf_config.execute_tool is not None:
                 authorize_tool(claims.role, wf_config.execute_tool.tool_name)
         except PermissionError as exc:
+            active_ops.record_failure(workflow_id=workflow_id, department=wf_config.department)
             active_audit.record_event(
                 run_id=body.run_id,
                 workflow_id=workflow_id,
@@ -154,11 +181,25 @@ def create_app(
                 detail=str(exc),
             ) from exc
 
+        t0 = time.perf_counter()
         result = active_runner.start(
             workflow_id,
             body.run_id,
             role=claims.role,
             request=body.request,
+        )
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+        run_status = str(result.get("status", "UNKNOWN"))
+        active_ops.record_run_start(
+            run_id=body.run_id,
+            workflow_id=workflow_id,
+            department=wf_config.department,
+            status=run_status,
+            risk_level=result.get("risk_level"),
+            risk_reasons=list(result.get("risk_reasons", [])),
+            approver_role=wf_config.approver_role,
+            request=body.request,
+            latency_ms=latency_ms,
         )
         active_audit.record_event(
             run_id=body.run_id,
@@ -167,7 +208,7 @@ def create_app(
             actor_role=claims.role,
             department=wf_config.department,
             action="workflow.start",
-            status=str(result.get("status", "UNKNOWN")),
+            status=run_status,
             payload={
                 "request": body.request,
                 "risk_level": result.get("risk_level"),
@@ -202,6 +243,7 @@ def create_app(
                 f"Role '{claims.role}' cannot approve/resume '{workflow_id}'; "
                 f"requires '{wf_config.approver_role}' or 'ADMIN'."
             )
+            active_ops.record_failure(workflow_id=workflow_id, department=wf_config.department)
             active_audit.record_event(
                 run_id=body.run_id,
                 workflow_id=workflow_id,
@@ -214,12 +256,25 @@ def create_app(
             )
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=reason)
 
+        t0 = time.perf_counter()
         result = active_runner.resume(
             workflow_id,
             body.run_id,
             approved=body.approved,
             reviewer=claims.sub,
             comment=body.comment,
+        )
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+        run_status = str(result.get("status", "UNKNOWN"))
+        active_ops.record_run_resume(
+            run_id=body.run_id,
+            workflow_id=workflow_id,
+            department=wf_config.department,
+            status=run_status,
+            approved=body.approved,
+            reviewer=claims.sub,
+            comment=body.comment,
+            latency_ms=latency_ms,
         )
         active_audit.record_event(
             run_id=body.run_id,
@@ -228,7 +283,7 @@ def create_app(
             actor_role=claims.role,
             department=wf_config.department,
             action="workflow.resume",
-            status=str(result.get("status", "UNKNOWN")),
+            status=run_status,
             payload={
                 "approved": body.approved,
                 "comment": body.comment,
@@ -289,5 +344,37 @@ def create_app(
                 detail="GUEST role cannot view audit logs.",
             )
         return {"events": active_audit.list_events(limit=limit)}
+
+    @app.get("/approvals/pending")
+    def list_pending_approvals(
+        claims: Annotated[TokenClaims, Depends(get_current_claims)],
+    ) -> dict[str, list[dict[str, Any]]]:
+        if claims.role == "GUEST":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="GUEST role cannot view pending approvals.",
+            )
+        return {"pending": active_ops.list_pending_approvals()}
+
+    @app.get("/ops/metrics")
+    def get_ops_metrics(
+        claims: Annotated[TokenClaims, Depends(get_current_claims)],
+    ) -> dict[str, Any]:
+        if claims.role == "GUEST":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="GUEST role cannot view ops metrics.",
+            )
+        return active_ops.get_metrics(active_runner.gateway, cfg.override_alert_threshold)
+
+    @app.post("/auth/dev-token")
+    def issue_dev_token(body: DevTokenBody) -> dict[str, str]:
+        if not cfg.enable_dev_auth:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Dev token endpoint is disabled.",
+            )
+        token = issue_token(body.sub, body.role, body.department, settings=cfg)
+        return {"access_token": token, "token_type": "bearer"}
 
     return app
