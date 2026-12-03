@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
+import hcl2
 import jwt
+import pytest
 import yaml
 from cryptography.hazmat.primitives.asymmetric import rsa
 
@@ -94,3 +98,46 @@ def test_verify_token_supports_oidc_rs256_and_keycloak_roles() -> None:
     assert claims.sub == "kc-user-42"
     assert claims.role == "FINANCE_MANAGER"
     assert claims.department == "finance"
+
+
+def test_aws_terraform_hcl_validates_and_enforces_private_rds() -> None:
+    """All infra/aws/*.tf files parse cleanly, define required resources, and have no secrets."""
+    aws_dir = REPO_ROOT / "infra" / "aws"
+    tf_files = sorted(aws_dir.glob("*.tf"))
+    assert len(tf_files) >= 6
+
+    resources_by_type: dict[str, list[dict[str, object]]] = {}
+    for tf_file in tf_files:
+        raw = tf_file.read_text(encoding="utf-8")
+        assert "nvapi-" not in raw.lower()
+        assert "sk-nexusops-local" not in raw.lower()
+
+        with tf_file.open("r", encoding="utf-8") as fh:
+            parsed = hcl2.load(fh)
+        for block in parsed.get("resource", []):
+            for rtype, rmap in block.items():
+                clean_type = rtype.strip('"')
+                for _rname, rbody in rmap.items():
+                    resources_by_type.setdefault(clean_type, []).append(rbody)
+
+    assert len(resources_by_type.get("aws_vpc", [])) == 1
+    assert len(resources_by_type.get("aws_ecs_cluster", [])) == 1
+    assert len(resources_by_type.get("aws_ecs_task_definition", [])) == 3
+    assert len(resources_by_type.get("aws_secretsmanager_secret", [])) >= 5
+
+    rds_instances = resources_by_type.get("aws_db_instance", [])
+    assert len(rds_instances) == 2
+    for rds in rds_instances:
+        assert rds["publicly_accessible"] is False
+        assert rds["storage_encrypted"] is True
+
+
+def test_optional_terraform_cli_validate() -> None:
+    """If terraform CLI is installed, run offline validate; otherwise skip cleanly."""
+    terraform_bin = shutil.which("terraform")
+    if terraform_bin is None:
+        pytest.skip("terraform CLI not installed on PATH")
+
+    aws_dir = REPO_ROOT / "infra" / "aws"
+    subprocess.run([terraform_bin, "init", "-backend=false"], cwd=aws_dir, check=True)
+    subprocess.run([terraform_bin, "validate"], cwd=aws_dir, check=True)
