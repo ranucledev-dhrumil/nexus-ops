@@ -26,5 +26,22 @@ services:
       NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-nexusops-local}
 
+  erp_postgres:
+    image: postgres:16-alpine
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: erp_user
+      POSTGRES_PASSWORD: erp_pass
+      POSTGRES_DB: legacy_erp
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U erp_user -d legacy_erp"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - erp_pgdata:/var/lib/postgresql/data
+
 volumes:
   nexusops_pgdata:
+  erp_pgdata:
