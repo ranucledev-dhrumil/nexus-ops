@@ -9,6 +9,7 @@ from typing import Any, Literal
 from openai import OpenAI
 
 from core.config import Settings, get_settings
+from core.pii import mask_pii
 from core.tracing import TraceSession
 
 
@@ -83,9 +84,23 @@ class LLMGateway:
         workflow: str = "unknown",
         trace: TraceSession | None = None,
         temperature: float = 0.0,
+        mask_pii_enabled: bool = True,
     ) -> GatewayResponse:
         """Send a chat completion request with tier routing and automatic reasoning fallback."""
         self._check_budget(department)
+
+        masked_types: list[str] = []
+        outbound_messages: list[dict[str, str]] = []
+        for msg in messages:
+            content = msg.get("content", "")
+            if mask_pii_enabled and isinstance(content, str):
+                masked_content, found = mask_pii(content)
+                for entity in found:
+                    if entity not in masked_types:
+                        masked_types.append(entity)
+                outbound_messages.append({**msg, "content": masked_content})
+            else:
+                outbound_messages.append(dict(msg))
 
         target_model = self.settings.fast_model if tier == "fast" else self.settings.reasoning_model
         fallback_used = False
@@ -95,7 +110,7 @@ class LLMGateway:
             try:
                 raw = self.client.chat.completions.create(
                     model=target_model,
-                    messages=messages,
+                    messages=outbound_messages,
                     temperature=temperature,
                 )
                 return raw, target_model, False, (time.perf_counter() - start) * 1000.0
@@ -104,7 +119,7 @@ class LLMGateway:
                     raise
                 raw = self.client.chat.completions.create(
                     model=self.settings.fast_model,
-                    messages=messages,
+                    messages=outbound_messages,
                     temperature=temperature,
                 )
                 return raw, self.settings.fast_model, True, (time.perf_counter() - start) * 1000.0
@@ -113,7 +128,12 @@ class LLMGateway:
             with trace.span(
                 "llm.chat",
                 "model",
-                metadata={"tier": tier, "workflow": workflow, "department": department},
+                metadata={
+                    "tier": tier,
+                    "workflow": workflow,
+                    "department": department,
+                    "pii_masked_types": masked_types,
+                },
             ) as span:
                 raw, used_model, fallback_used, latency_ms = _invoke()
                 gateway_resp = self._build_chat_response(
