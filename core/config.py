@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
     langfuse_host: str = "http://localhost:3000"
+    jwt_secret: str = "nexusops-dev-jwt-secret-change-in-prod"
+    jwt_algorithm: str = "HS256"
 
 
 @lru_cache
