@@ -1,0 +1,112 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nexusops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nexusops}
+      POSTGRES_DB: ${POSTGRES_DB:-nexusops}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nexusops}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - nexusops_pgdata:/var/lib/postgresql/data
+    networks:
+      - private_net
+
+  erp_postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${ERP_POSTGRES_USER:-erp_user}
+      POSTGRES_PASSWORD: ${ERP_POSTGRES_PASSWORD:-erp_pass}
+      POSTGRES_DB: ${ERP_POSTGRES_DB:-legacy_erp}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${ERP_POSTGRES_USER:-erp_user} -d ${ERP_POSTGRES_DB:-legacy_erp}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - erp_pgdata:/var/lib/postgresql/data
+    networks:
+      - private_net
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-latest
+    volumes:
+      - ./litellm_config.yaml:/app/config.yaml:ro
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-nexusops-local}
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - private_net
+      - public_net
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev", "--import-realm"]
+    ports:
+      - "8080:8080"
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+    volumes:
+      - ./keycloak/nexusops-realm.json:/opt/keycloak/data/import/realm.json:ro
+    networks:
+      - public_net
+      - private_net
+
+  api:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.api
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-nexusops}:${POSTGRES_PASSWORD:-nexusops}@postgres:5432/${POSTGRES_DB:-nexusops}
+      ERP_DATABASE_URL: postgresql+psycopg://${ERP_POSTGRES_USER:-erp_user}:${ERP_POSTGRES_PASSWORD:-erp_pass}@erp_postgres:5432/${ERP_POSTGRES_DB:-legacy_erp}
+      LITELLM_BASE_URL: http://litellm:4000
+      LITELLM_API_KEY: ${LITELLM_MASTER_KEY:-sk-nexusops-local}
+      NEXUSOPS_AUTO_BOOTSTRAP: "true"
+      ENABLE_DEV_AUTH: ${ENABLE_DEV_AUTH:-true}
+      JWT_SECRET: ${JWT_SECRET:-nexusops-dev-jwt-secret-change-in-prod}
+      OIDC_JWKS_URL: ${OIDC_JWKS_URL:-}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      erp_postgres:
+        condition: service_healthy
+      litellm:
+        condition: service_healthy
+    networks:
+      - public_net
+      - private_net
+
+  web:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.web
+    ports:
+      - "3001:80"
+    depends_on:
+      - api
+    networks:
+      - public_net
+
+networks:
+  public_net:
+    driver: bridge
+  private_net:
+    internal: true
+
+volumes:
+  nexusops_pgdata:
+  erp_pgdata:

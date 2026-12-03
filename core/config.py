@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     override_alert_threshold: float = 0.25
     enable_dev_auth: bool = True
+    oidc_jwks_url: str | None = None
+    oidc_issuer: str | None = None
+    oidc_audience: str | None = None
+    nexusops_auto_bootstrap: bool = False
 
 
 @lru_cache

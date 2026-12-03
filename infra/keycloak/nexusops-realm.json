@@ -1,0 +1,70 @@
+{
+  "realm": "nexusops",
+  "enabled": true,
+  "sslRequired": "external",
+  "roles": {
+    "realm": [
+      { "name": "FINANCE", "description": "Finance analyst role" },
+      { "name": "FINANCE_MANAGER", "description": "Finance procurement approver" },
+      { "name": "DEVELOPER", "description": "IT change requester" },
+      { "name": "IT_LEAD", "description": "IT change approver" },
+      { "name": "GUEST", "description": "Restricted guest role" },
+      { "name": "ADMIN", "description": "Platform administrator" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "nexusops-web",
+      "enabled": true,
+      "publicClient": true,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": true,
+      "redirectUris": ["http://localhost:3001/*", "http://localhost:5173/*"],
+      "webOrigins": ["http://localhost:3001", "http://localhost:5173"]
+    }
+  ],
+  "users": [
+    {
+      "username": "fin-analyst",
+      "enabled": true,
+      "email": "fin-analyst@nexusops.local",
+      "credentials": [{ "type": "password", "value": "demo-pass", "temporary": false }],
+      "realmRoles": ["FINANCE"]
+    },
+    {
+      "username": "fin-manager",
+      "enabled": true,
+      "email": "fin-manager@nexusops.local",
+      "credentials": [{ "type": "password", "value": "demo-pass", "temporary": false }],
+      "realmRoles": ["FINANCE_MANAGER"]
+    },
+    {
+      "username": "dev-user",
+      "enabled": true,
+      "email": "dev-user@nexusops.local",
+      "credentials": [{ "type": "password", "value": "demo-pass", "temporary": false }],
+      "realmRoles": ["DEVELOPER"]
+    },
+    {
+      "username": "it-lead",
+      "enabled": true,
+      "email": "it-lead@nexusops.local",
+      "credentials": [{ "type": "password", "value": "demo-pass", "temporary": false }],
+      "realmRoles": ["IT_LEAD"]
+    },
+    {
+      "username": "guest-user",
+      "enabled": true,
+      "email": "guest-user@nexusops.local",
+      "credentials": [{ "type": "password", "value": "demo-pass", "temporary": false }],
+      "realmRoles": ["GUEST"]
+    },
+    {
+      "username": "admin-user",
+      "enabled": true,
+      "email": "admin-user@nexusops.local",
+      "credentials": [{ "type": "password", "value": "demo-pass", "temporary": false }],
+      "realmRoles": ["ADMIN"]
+    }
+  ]
+}
