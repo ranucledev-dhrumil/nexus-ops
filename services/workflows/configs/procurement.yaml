@@ -1,0 +1,29 @@
+workflow_id: procurement
+name: Procurement Quote Review
+department: finance
+allowed_roles:
+  - FINANCE
+  - ADMIN
+policy_query_template: "{description} {department} procurement policy"
+lookup_tools:
+  - server_key: erp
+    tool_name: lookup_vendor
+    arg_mapping:
+      vendor_id_or_name: vendor_id
+  - server_key: erp
+    tool_name: check_budget
+    arg_mapping:
+      department: erp_dept
+      amount: amount
+execute_tool:
+  server_key: erp
+  tool_name: create_draft_order
+  arg_mapping:
+    vendor_id: vendor_id
+    department: erp_dept
+    amount: amount
+    description: description
+approval_amount_threshold: 100000.0
+escalate_risk_levels:
+  - HIGH
+approver_role: FINANCE_MANAGER
