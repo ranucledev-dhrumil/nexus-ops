@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     langfuse_host: str = "http://localhost:3000"
     jwt_secret: str = "nexusops-dev-jwt-secret-change-in-prod"
     jwt_algorithm: str = "HS256"
+    override_alert_threshold: float = 0.25
+    enable_dev_auth: bool = True
 
 
 @lru_cache
