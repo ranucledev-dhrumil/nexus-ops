@@ -1,0 +1,21 @@
+workflow_id: it_change
+name: IT Change Management
+department: it
+allowed_roles:
+  - DEVELOPER
+  - IT_LEAD
+  - ADMIN
+policy_query_template: "{service_name} {description} {department} security compliance"
+lookup_tools:
+  - server_key: it_change
+    tool_name: lookup_system_dependencies
+    arg_mapping:
+      service_name: service_name
+  - server_key: it_change
+    tool_name: get_change_history
+    arg_mapping:
+      service_name: service_name
+execute_tool: null
+escalate_risk_levels:
+  - HIGH
+approver_role: IT_LEAD
