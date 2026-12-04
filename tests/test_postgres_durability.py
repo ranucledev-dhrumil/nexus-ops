@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-from sqlalchemy import create_engine, delete
+from sqlalchemy import create_engine, delete, text
 
 from core.config import Settings, get_settings
 from core.db import Base, create_db_engine, get_session_factory
@@ -35,7 +35,10 @@ class _FakeOpenAIClient:
         if "input" in kwargs:
             texts: list[str] = kwargs["input"]
             return SimpleNamespace(
-                data=[SimpleNamespace(embedding=[1.0, 0.5, 0.2]) for _ in texts],
+                data=[
+                    SimpleNamespace(embedding=[1.0, 0.5, 0.2] + [0.0] * 1021)
+                    for _ in texts
+                ],
                 usage=SimpleNamespace(prompt_tokens=10 * len(texts), total_tokens=10 * len(texts)),
             )
         return SimpleNamespace(
@@ -62,6 +65,8 @@ def test_postgres_checkpointer_and_pending_approvals_survive_restart(tmp_path: P
     """Paused run and pending_approvals row survive brand-new engine + tracker instances."""
     db_url = _get_reachable_postgres_url()
     pg_engine = create_db_engine(db_url)
+    with pg_engine.begin() as conn:
+        conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(pg_engine)
     session_factory = get_session_factory(pg_engine)
 
@@ -150,6 +155,8 @@ def test_pgvector_store_role_isolation_in_postgres() -> None:
     """PgVectorChunkStore enforces JSONB @> role isolation in real PostgreSQL."""
     db_url = _get_reachable_postgres_url()
     pg_engine = create_db_engine(db_url)
+    with pg_engine.begin() as conn:
+        conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(pg_engine)
     session_factory = get_session_factory(pg_engine)
 
@@ -201,6 +208,8 @@ def test_ops_metrics_survive_restart_in_postgres() -> None:
     """OpsEvent rows persist across brand-new OpsTracker instances in real PostgreSQL."""
     db_url = _get_reachable_postgres_url()
     pg_engine = create_db_engine(db_url)
+    with pg_engine.begin() as conn:
+        conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(pg_engine)
     session_factory = get_session_factory(pg_engine)
 

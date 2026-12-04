@@ -133,11 +133,15 @@ resource "aws_ecs_task_definition" "api" {
         { containerPort = 8000, protocol = "tcp" }
       ]
       environment = [
-        { name = "NEXUSOPS_AUTO_BOOTSTRAP", value = "true" }
+        { name = "NEXUSOPS_AUTO_BOOTSTRAP", value = "true" },
+        { name = "NEXUSOPS_RDS_ENDPOINT", value = aws_db_instance.nexusops.endpoint },
+        { name = "ERP_RDS_ENDPOINT", value = aws_db_instance.legacy_erp.endpoint }
       ]
       secrets = [
         { name = "JWT_SECRET", valueFrom = aws_secretsmanager_secret.jwt_secret.arn },
-        { name = "LITELLM_API_KEY", valueFrom = aws_secretsmanager_secret.litellm_master_key.arn }
+        { name = "LITELLM_API_KEY", valueFrom = aws_secretsmanager_secret.litellm_master_key.arn },
+        { name = "DATABASE_URL", valueFrom = aws_secretsmanager_secret.nexusops_db_credentials.arn },
+        { name = "ERP_DATABASE_URL", valueFrom = aws_secretsmanager_secret.erp_db_credentials.arn }
       ]
       logConfiguration = {
         logDriver = "awslogs"
