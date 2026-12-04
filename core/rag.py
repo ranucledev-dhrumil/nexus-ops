@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from pypdf import PdfReader
-from sqlalchemy import or_, select
+from sqlalchemy import cast, or_, select
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.gateway import LLMGateway
@@ -261,9 +262,10 @@ class PgVectorChunkStore:
         department: str | None = None,
         limit: int = 20,
     ) -> tuple[list[ChunkRecord], list[ChunkRecord]]:
+        roles_col = cast(DocumentChunk.allowed_roles, JSONB)
         role_filter = or_(
-            DocumentChunk.allowed_roles.contains([role]),
-            DocumentChunk.allowed_roles.contains(["*"]),
+            roles_col.contains([role]),
+            roles_col.contains(["*"]),
         )
         filters = [role_filter]
         if department is not None:
