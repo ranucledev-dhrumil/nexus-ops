@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://nexusops:nexusops@localhost:5432/nexusops"
     litellm_base_url: str = "http://localhost:4000"
     litellm_api_key: str = "sk-nexusops-local"
-    nvidia_api_key: str | None = None
+    llm_provider_api_key: str | None = None
     fast_model: str = "nexus-fast"
     reasoning_model: str = "nexus-reasoning"
     embedding_model: str = "nexus-embed"

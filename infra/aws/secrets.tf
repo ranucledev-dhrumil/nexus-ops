@@ -1,5 +1,5 @@
-resource "aws_secretsmanager_secret" "nvidia_api_key" {
-  name                    = "${var.project_name}/${var.environment}/nvidia_api_key"
+resource "aws_secretsmanager_secret" "llm_provider_api_key" {
+  name                    = "${var.project_name}/${var.environment}/llm_provider_api_key"
   recovery_window_in_days = 7
 }
 

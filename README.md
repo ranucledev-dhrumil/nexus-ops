@@ -32,14 +32,20 @@ NexusOps is a governed procurement and IT-change automation hub built on two com
 
 ## Quick Start — Option 1: One-Command Docker Compose (Full Stack)
 
-1. Copy the environment template and set your `NVIDIA_API_KEY`:
+1. *(Optional, required only for live LLM calls)* Copy the environment template and set your `LLM_PROVIDER_API_KEY`:
    ```bash
    cp .env.example .env
    ```
-2. Build and start all services (`web`, `api`, `keycloak`, `litellm`, plus `postgres` and `erp_postgres` isolated on `private_net` with no host ports exposed):
-   ```bash
-   docker compose -f infra/docker-compose.yml up --build
-   ```
+2. Build and start all services in the background (`web`, `api`, `keycloak`, `litellm`, plus `postgres` and `erp_postgres` isolated on `private_net` with no host ports exposed).
+   - **With `.env`:**
+     ```bash
+     docker compose --env-file .env -f infra/docker-compose.yml up -d --build
+     ```
+   - **Without `.env` (uses built-in defaults / offline fallback):**
+     ```bash
+     docker compose -f infra/docker-compose.yml up -d --build
+     ```
+   *(Note: `api` and `web` wait ~45–60s for `litellm` to pass its startup healthcheck before becoming `Up`.)*
 3. Open the services:
    - **Web Dashboard:** `http://localhost:3001`
    - **FastAPI Governance API:** `http://localhost:8000/docs`
@@ -49,13 +55,13 @@ NexusOps is a governed procurement and IT-change automation hub built on two com
 
 ## Quick Start — Option 2: Local Dev Mode (Backend + Frontend)
 
-1. Copy `.env.example` to `.env` and set `NVIDIA_API_KEY`:
+1. Copy `.env.example` to `.env` and set `LLM_PROVIDER_API_KEY`:
    ```bash
    cp .env.example .env
    ```
-2. Start the dev infrastructure (`postgres` on `5432`, `erp_postgres` on `5433`, `litellm` on `4000`):
+2. Start the dev infrastructure (`postgres` on `5434`, `erp_postgres` on `5433`, `litellm` on `4000`):
    ```bash
-   docker compose -f infra/docker-compose.dev.yml up -d
+   docker compose --env-file .env -f infra/docker-compose.dev.yml up -d
    ```
 3. Install Python dependencies and start the FastAPI backend (set `NEXUSOPS_AUTO_BOOTSTRAP=true` on first run to initialize schemas and seed the legacy ERP):
    ```bash
@@ -70,6 +76,34 @@ NexusOps is a governed procurement and IT-change automation hub built on two com
    npm run dev
    ```
    Open `http://localhost:5173`.
+
+---
+
+## Managing Containers (Stop, Reset & Restart)
+
+- **Stop containers (keeps database data):**
+  - Full stack (with or without `--env-file .env`):
+    ```bash
+    docker compose -f infra/docker-compose.yml down
+    ```
+  - Dev infra:
+    ```bash
+    docker compose -f infra/docker-compose.dev.yml down
+    ```
+- **Completely delete containers + volumes and start fresh:**
+  - Full stack (with `.env` / without `.env`):
+    ```bash
+    docker compose --env-file .env -f infra/docker-compose.yml down -v && docker compose --env-file .env -f infra/docker-compose.yml up -d --build
+    docker compose -f infra/docker-compose.yml down -v && docker compose -f infra/docker-compose.yml up -d --build
+    ```
+  - Dev infra:
+    ```bash
+    docker compose -f infra/docker-compose.dev.yml down -v && docker compose -f infra/docker-compose.dev.yml up -d
+    ```
+- **Detached mode & logs:**
+  - `-d` runs containers in the background so your terminal stays free.
+  - Check container status: `docker compose -f infra/docker-compose.yml ps`
+  - Tail live API logs: `docker compose -f infra/docker-compose.yml logs -f api`
 
 ---
 

@@ -38,7 +38,7 @@ resource "aws_iam_role_policy" "ecs_secrets_read" {
         Effect = "Allow"
         Action = ["secretsmanager:GetSecretValue"]
         Resource = [
-          aws_secretsmanager_secret.nvidia_api_key.arn,
+          aws_secretsmanager_secret.llm_provider_api_key.arn,
           aws_secretsmanager_secret.litellm_master_key.arn,
           aws_secretsmanager_secret.jwt_secret.arn,
           aws_secretsmanager_secret.nexusops_db_credentials.arn,
@@ -101,7 +101,7 @@ resource "aws_ecs_task_definition" "litellm" {
         { containerPort = 4000, protocol = "tcp" }
       ]
       secrets = [
-        { name = "NVIDIA_API_KEY", valueFrom = aws_secretsmanager_secret.nvidia_api_key.arn },
+        { name = "LLM_PROVIDER_API_KEY", valueFrom = aws_secretsmanager_secret.llm_provider_api_key.arn },
         { name = "LITELLM_MASTER_KEY", valueFrom = aws_secretsmanager_secret.litellm_master_key.arn }
       ]
       logConfiguration = {
