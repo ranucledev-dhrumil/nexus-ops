@@ -9,13 +9,14 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, delete
 
 from core.config import Settings, get_settings
 from core.db import Base, create_db_engine, get_session_factory
 from core.gateway import LLMGateway
 from core.mcp_client import MCPToolClient
-from core.rag import HybridRetriever, InMemoryChunkStore
+from core.models import DocumentChunk
+from core.rag import ChunkRecord, HybridRetriever, InMemoryChunkStore, PgVectorChunkStore
 from core.workflow_engine import create_checkpointer, to_psycopg_conninfo
 from services.governance import OpsTracker
 from services.legacy_erp import LegacyERPService, seed_legacy_erp
@@ -143,3 +144,54 @@ def test_postgres_checkpointer_and_pending_approvals_survive_restart(tmp_path: P
         latency_ms=5.0,
     )
     assert not any(item["run_id"] == run_id for item in tracker2.list_pending_approvals())
+
+
+def test_pgvector_store_role_isolation_in_postgres() -> None:
+    """PgVectorChunkStore enforces JSONB @> role isolation in real PostgreSQL."""
+    db_url = _get_reachable_postgres_url()
+    pg_engine = create_db_engine(db_url)
+    Base.metadata.create_all(pg_engine)
+    session_factory = get_session_factory(pg_engine)
+
+    tag = f"pg-role-test-{uuid4().hex[:8]}"
+    store = PgVectorChunkStore(session_factory)
+    gateway = LLMGateway(
+        settings=Settings(_env_file=None, database_url=db_url),
+        client=_FakeOpenAIClient(),
+    )
+    retriever = HybridRetriever(gateway=gateway, store=store)
+
+    inserted_ids = store.add_chunks(
+        [
+            ChunkRecord(
+                source=f"{tag}-fin.md",
+                department="finance",
+                allowed_roles=["FINANCE", "ADMIN"],
+                chunk_index=0,
+                section="Restricted",
+                content=f"Confidential {tag} procurement threshold policy.",
+                embedding=[1.0] + [0.0] * 1023,
+            ),
+            ChunkRecord(
+                source=f"{tag}-pub.md",
+                department="general",
+                allowed_roles=["*"],
+                chunk_index=0,
+                section="Public",
+                content=f"General {tag} procurement guidelines.",
+                embedding=[0.5] + [0.0] * 1023,
+            ),
+        ]
+    )
+
+    try:
+        guest_hits = retriever.retrieve(tag, role="GUEST", department="finance")
+        finance_hits = retriever.retrieve(tag, role="FINANCE", department="finance")
+
+        assert guest_hits == []
+        assert len(finance_hits) == 1
+        assert f"Confidential {tag}" in finance_hits[0].content
+    finally:
+        with session_factory() as session:
+            session.execute(delete(DocumentChunk).where(DocumentChunk.id.in_(inserted_ids)))
+            session.commit()

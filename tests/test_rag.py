@@ -5,9 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from core.config import Settings
 from core.gateway import LLMGateway
-from core.rag import HybridRetriever, InMemoryChunkStore, chunk_text
+from core.rag import ChunkRecord, HybridRetriever, InMemoryChunkStore, chunk_text
 from core.tracing import Tracer
 
 
@@ -146,3 +148,51 @@ def test_retrieve_records_retrieval_span(tmp_path: Path) -> None:
     assert len(retrieval_spans) == 1
     assert retrieval_spans[0].metadata["role"] == "IT_LEAD"
     assert retrieval_spans[0].metadata["returned_count"] == 1
+
+
+def test_keyword_fallback_logs_warning_and_blocks_guest_role(caplog) -> None:
+    """When embed() raises, keyword fallback logs a WARNING, blocks GUEST, and respects toggle."""
+
+    class FailingEmbedClient:
+        def __init__(self) -> None:
+            self.chat = SimpleNamespace(completions=None)
+            self.embeddings = self
+
+        def create(self, *, model: str, input: list[str]):
+            raise RuntimeError("embed service unavailable")
+
+    settings = Settings(_env_file=None)
+    gateway = LLMGateway(settings=settings, client=FailingEmbedClient())
+    store = InMemoryChunkStore()
+    store.add_chunks(
+        [
+            ChunkRecord(
+                source="finance_policy.md",
+                department="finance",
+                allowed_roles=["FINANCE", "ADMIN"],
+                chunk_index=0,
+                section="Approval",
+                content="Procurement approval threshold is Rs 1,00,000.",
+                embedding=[1.0, 0.0, 0.0],
+            )
+        ]
+    )
+
+    retriever = HybridRetriever(gateway=gateway, store=store)
+    with caplog.at_level("WARNING", logger="core.rag"):
+        guest_hits = retriever.retrieve("approval threshold", role="GUEST", department="finance")
+        finance_hits = retriever.retrieve(
+            "approval threshold", role="FINANCE", department="finance"
+        )
+
+    assert guest_hits == []
+    assert len(finance_hits) == 1
+    assert any("falling back to keyword-only search" in rec.message for rec in caplog.records)
+
+    strict_retriever = HybridRetriever(
+        gateway=gateway,
+        store=store,
+        keyword_fallback_on_embed_error=False,
+    )
+    with pytest.raises(RuntimeError, match="embed service unavailable"):
+        strict_retriever.retrieve("approval threshold", role="FINANCE", department="finance")

@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     oidc_issuer: str | None = None
     oidc_audience: str | None = None
     nexusops_auto_bootstrap: bool = False
+    rag_keyword_fallback_on_embed_error: bool = True
 
 
 @lru_cache

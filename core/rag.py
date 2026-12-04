@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from dataclasses import dataclass, field
@@ -19,6 +20,7 @@ from core.tracing import TraceSession
 
 _HEADER_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass
@@ -303,9 +305,20 @@ class PgVectorChunkStore:
 class HybridRetriever:
     """Coordinates document ingestion, role-filtered RRF retrieval, and reranking."""
 
-    def __init__(self, gateway: LLMGateway, store: ChunkStore) -> None:
+    def __init__(
+        self,
+        gateway: LLMGateway,
+        store: ChunkStore,
+        *,
+        keyword_fallback_on_embed_error: bool | None = None,
+    ) -> None:
         self.gateway = gateway
         self.store = store
+        self.keyword_fallback_on_embed_error = (
+            gateway.settings.rag_keyword_fallback_on_embed_error
+            if keyword_fallback_on_embed_error is None
+            else keyword_fallback_on_embed_error
+        )
 
     def ingest(
         self,
@@ -357,7 +370,17 @@ class HybridRetriever:
                     workflow="rag_retrieve",
                     trace=trace,
                 )[0]
-            except Exception:
+            except Exception as exc:
+                if not self.keyword_fallback_on_embed_error:
+                    raise
+                _LOGGER.warning(
+                    "Embedding failed during retrieval; falling back to keyword-only search "
+                    "(role=%s, department=%s, error=%s: %s)",
+                    role,
+                    department,
+                    type(exc).__name__,
+                    exc,
+                )
                 query_embedding = []
 
             vector_hits, keyword_hits = self.store.search_candidates(
