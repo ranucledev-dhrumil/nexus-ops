@@ -36,10 +36,11 @@ NexusOps is a governed procurement and IT-change automation hub built on two com
    ```bash
    cp .env.example .env
    ```
-2. Build and start all services (`web`, `api`, `keycloak`, `litellm`, plus `postgres` and `erp_postgres` isolated on `private_net` with no host ports exposed):
+2. Build and start all services in the background (`web`, `api`, `keycloak`, `litellm`, plus `postgres` and `erp_postgres` isolated on `private_net` with no host ports exposed). Pass `--env-file .env` so Compose reads the root `.env` instead of `infra/.env`:
    ```bash
-   docker compose -f infra/docker-compose.yml up --build
+   docker compose --env-file .env -f infra/docker-compose.yml up -d --build
    ```
+   *(Note: `api` and `web` wait ~45–60s for `litellm` to pass its startup healthcheck before becoming `Up`.)*
 3. Open the services:
    - **Web Dashboard:** `http://localhost:3001`
    - **FastAPI Governance API:** `http://localhost:8000/docs`
@@ -53,9 +54,9 @@ NexusOps is a governed procurement and IT-change automation hub built on two com
    ```bash
    cp .env.example .env
    ```
-2. Start the dev infrastructure (`postgres` on `5432`, `erp_postgres` on `5433`, `litellm` on `4000`):
+2. Start the dev infrastructure (`postgres` on `5434`, `erp_postgres` on `5433`, `litellm` on `4000`):
    ```bash
-   docker compose -f infra/docker-compose.dev.yml up -d
+   docker compose --env-file .env -f infra/docker-compose.dev.yml up -d
    ```
 3. Install Python dependencies and start the FastAPI backend (set `NEXUSOPS_AUTO_BOOTSTRAP=true` on first run to initialize schemas and seed the legacy ERP):
    ```bash
@@ -70,6 +71,33 @@ NexusOps is a governed procurement and IT-change automation hub built on two com
    npm run dev
    ```
    Open `http://localhost:5173`.
+
+---
+
+## Managing Containers (Stop, Reset & Restart)
+
+- **Stop containers (keeps database data):**
+  - Full stack:
+    ```bash
+    docker compose --env-file .env -f infra/docker-compose.yml down
+    ```
+  - Dev infra:
+    ```bash
+    docker compose --env-file .env -f infra/docker-compose.dev.yml down
+    ```
+- **Completely delete containers + volumes and start fresh:**
+  - Full stack:
+    ```bash
+    docker compose --env-file .env -f infra/docker-compose.yml down -v && docker compose --env-file .env -f infra/docker-compose.yml up -d --build
+    ```
+  - Dev infra:
+    ```bash
+    docker compose --env-file .env -f infra/docker-compose.dev.yml down -v && docker compose --env-file .env -f infra/docker-compose.dev.yml up -d
+    ```
+- **Detached mode & logs:**
+  - `-d` runs containers in the background so your terminal stays free.
+  - Check container status: `docker compose -f infra/docker-compose.yml ps`
+  - Tail live API logs: `docker compose -f infra/docker-compose.yml logs -f api`
 
 ---
 
