@@ -1,0 +1,30 @@
+workflow_id: ops_vendor_order
+name: Operations Vendor Order
+department: finance
+allowed_roles:
+  - FINANCE
+  - FINANCE_MANAGER
+  - ADMIN
+policy_query_template: "{description} {department} vendor risk budget"
+lookup_tools:
+  - server_key: erp
+    tool_name: lookup_vendor
+    arg_mapping:
+      vendor_id_or_name: vendor_id
+  - server_key: erp
+    tool_name: check_budget
+    arg_mapping:
+      department: OPS
+      amount: amount
+execute_tool:
+  server_key: erp
+  tool_name: create_draft_order
+  arg_mapping:
+    vendor_id: vendor_id
+    department: OPS
+    amount: amount
+    description: description
+approval_amount_threshold: 5000.0
+escalate_risk_levels:
+  - HIGH
+approver_role: FINANCE_MANAGER

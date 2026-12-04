@@ -72,10 +72,11 @@ def _build_erp(tmp_path: Path) -> LegacyERPService:
 
 
 def test_list_workflows_discovers_both_configs(tmp_path: Path) -> None:
-    """WorkflowRunner loads both procurement and it_change from YAML configs."""
+    """WorkflowRunner loads procurement, it_change, and any dropped YAML configs."""
     erp = _build_erp(tmp_path)
     runner = _build_runner(erp, InMemoryChunkStore())
-    assert runner.list_workflows() == ["it_change", "procurement"]
+    workflows = runner.list_workflows()
+    assert {"it_change", "ops_vendor_order", "procurement"}.issubset(workflows)
 
 
 def test_procurement_workflow_auto_and_restart_resume(tmp_path: Path) -> None:
