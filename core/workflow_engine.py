@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import re
-import sqlite3
-from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 
-from langgraph.checkpoint.sqlite import SqliteSaver
+import psycopg
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
+from psycopg.rows import dict_row
 
+from core.config import get_settings
 from core.gateway import LLMGateway
 from core.mcp_client import MCPToolClient
 from core.rag import HybridRetriever
@@ -41,13 +43,33 @@ class WorkflowState(TypedDict, total=False):
     status: str
 
 
-def create_sqlite_checkpointer(db_path: Path) -> SqliteSaver:
-    """Create and initialize a persistent SqliteSaver checkpointer at db_path."""
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path), check_same_thread=False)
-    saver = SqliteSaver(conn)
-    saver.setup()
-    return saver
+def to_psycopg_conninfo(database_url: str) -> str:
+    """Convert a SQLAlchemy psycopg URL to a libpq/psycopg3 connection URI."""
+    if database_url.startswith("postgresql+psycopg://"):
+        return "postgresql://" + database_url.removeprefix("postgresql+psycopg://")
+    if database_url.startswith("postgres+psycopg://"):
+        return "postgresql://" + database_url.removeprefix("postgres+psycopg://")
+    return database_url
+
+
+def create_checkpointer(
+    backend: Literal["postgres", "memory"] = "postgres",
+    database_url: str | None = None,
+) -> Any:
+    """Create a LangGraph checkpointer backed by PostgreSQL or in-memory storage."""
+    if backend == "memory":
+        return InMemorySaver()
+    if backend == "postgres":
+        url = database_url or get_settings().database_url
+        conn = psycopg.Connection.connect(
+            to_psycopg_conninfo(url),
+            autocommit=True,
+            row_factory=dict_row,
+        )
+        saver = PostgresSaver(conn)
+        saver.setup()
+        return saver
+    raise ValueError(f"Unsupported checkpointer backend: {backend}")
 
 
 class WorkflowEngine:

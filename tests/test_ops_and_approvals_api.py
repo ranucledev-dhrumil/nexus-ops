@@ -14,7 +14,7 @@ from core.db import Base, get_session_factory
 from core.gateway import LLMGateway
 from core.mcp_client import MCPToolClient
 from core.rag import HybridRetriever, InMemoryChunkStore
-from core.workflow_engine import create_sqlite_checkpointer
+from core.workflow_engine import create_checkpointer
 from services.api import create_app
 from services.governance import AuditLogger, OpsTracker
 from services.legacy_erp import LegacyERPService, seed_legacy_erp
@@ -75,7 +75,7 @@ def _build_client(tmp_path: Path, *, override_threshold: float = 0.25) -> TestCl
             "erp": MCPToolClient(create_erp_mcp(erp_service)),
             "it_change": MCPToolClient(create_it_change_mcp()),
         },
-        checkpointer=create_sqlite_checkpointer(tmp_path / "checkpoints.db"),
+        checkpointer=create_checkpointer("memory"),
     )
     runner.seed_policies()
 
@@ -184,3 +184,45 @@ def test_guest_blocked_from_approvals_and_ops(tmp_path: Path) -> None:
 
     assert client.get("/approvals/pending", headers=guest_headers).status_code == 403
     assert client.get("/ops/metrics", headers=guest_headers).status_code == 403
+
+
+def test_ops_tracker_persists_pending_approvals_across_instances() -> None:
+    """PendingApproval DB table preserves paused runs across brand-new OpsTracker instances."""
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    session_factory = get_session_factory(engine)
+
+    tracker_before = OpsTracker(session_factory)
+    tracker_before.record_run_start(
+        run_id="persist-1",
+        workflow_id="procurement",
+        department="finance",
+        status="AWAITING_APPROVAL",
+        risk_level="HIGH",
+        risk_reasons=["Amount exceeds threshold"],
+        approver_role="FINANCE_MANAGER",
+        request={"description": "Pay ACCT-9012-3401"},
+        latency_ms=12.5,
+    )
+
+    tracker_after = OpsTracker(session_factory)
+    pending = tracker_after.list_pending_approvals()
+    assert len(pending) == 1
+    assert pending[0]["run_id"] == "persist-1"
+    assert "[REDACTED:BANK_ACCOUNT]" in pending[0]["request"]["description"]
+
+    tracker_after.record_run_resume(
+        run_id="persist-1",
+        workflow_id="procurement",
+        department="finance",
+        status="COMPLETED",
+        approved=True,
+        reviewer="mgr-1",
+        comment="ok",
+        latency_ms=8.0,
+    )
+    assert OpsTracker(session_factory).list_pending_approvals() == []

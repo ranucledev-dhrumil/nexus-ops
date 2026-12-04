@@ -11,7 +11,7 @@ from core.config import Settings
 from core.gateway import LLMGateway
 from core.mcp_client import MCPToolClient
 from core.rag import HybridRetriever, InMemoryChunkStore
-from core.workflow_engine import create_sqlite_checkpointer
+from core.workflow_engine import create_checkpointer
 from services.legacy_erp import LegacyERPService, seed_legacy_erp
 from services.legacy_erp.db import get_erp_session_factory
 from services.legacy_erp.models import ERPBase
@@ -44,9 +44,9 @@ class FakeOpenAIClient:
 
 
 def _build_runner(
-    tmp_path: Path,
     erp_service: LegacyERPService,
     store: InMemoryChunkStore,
+    checkpointer=None,
 ) -> WorkflowRunner:
     gateway = LLMGateway(settings=Settings(_env_file=None), client=FakeOpenAIClient())
     retriever = HybridRetriever(gateway=gateway, store=store)
@@ -58,7 +58,7 @@ def _build_runner(
         retriever=retriever,
         gateway=gateway,
         mcp_clients=mcp_clients,
-        checkpointer=create_sqlite_checkpointer(tmp_path / "checkpoints.db"),
+        checkpointer=checkpointer or create_checkpointer("memory"),
     )
 
 
@@ -74,7 +74,7 @@ def _build_erp(tmp_path: Path) -> LegacyERPService:
 def test_list_workflows_discovers_both_configs(tmp_path: Path) -> None:
     """WorkflowRunner loads both procurement and it_change from YAML configs."""
     erp = _build_erp(tmp_path)
-    runner = _build_runner(tmp_path, erp, InMemoryChunkStore())
+    runner = _build_runner(erp, InMemoryChunkStore())
     assert runner.list_workflows() == ["it_change", "procurement"]
 
 
@@ -82,7 +82,8 @@ def test_procurement_workflow_auto_and_restart_resume(tmp_path: Path) -> None:
     """Workflow A: low-value auto-approves; high-value pauses and resumes after restart."""
     erp = _build_erp(tmp_path)
     store = InMemoryChunkStore()
-    runner1 = _build_runner(tmp_path, erp, store)
+    checkpointer = create_checkpointer("memory")
+    runner1 = _build_runner(erp, store, checkpointer)
     runner1.seed_policies()
 
     low_res = runner1.start(
@@ -115,7 +116,7 @@ def test_procurement_workflow_auto_and_restart_resume(tmp_path: Path) -> None:
     )
     assert paused["status"] == "AWAITING_APPROVAL"
 
-    runner2 = _build_runner(tmp_path, erp, store)
+    runner2 = _build_runner(erp, store, checkpointer)
     resumed = runner2.resume(
         "procurement",
         "proc-high-1",
@@ -134,7 +135,8 @@ def test_it_change_workflow_auto_and_restart_resume(tmp_path: Path) -> None:
     """Workflow B: low-risk auto-approves; critical service pauses and resumes after restart."""
     erp = _build_erp(tmp_path)
     store = InMemoryChunkStore()
-    runner1 = _build_runner(tmp_path, erp, store)
+    checkpointer = create_checkpointer("memory")
+    runner1 = _build_runner(erp, store, checkpointer)
     runner1.seed_policies()
 
     low_res = runner1.start(
@@ -161,7 +163,7 @@ def test_it_change_workflow_auto_and_restart_resume(tmp_path: Path) -> None:
     assert paused["status"] == "AWAITING_APPROVAL"
     assert paused["risk_level"] == "HIGH"
 
-    runner2 = _build_runner(tmp_path, erp, store)
+    runner2 = _build_runner(erp, store, checkpointer)
     resumed = runner2.resume(
         "it_change",
         "it-high-1",

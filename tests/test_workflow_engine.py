@@ -12,7 +12,7 @@ from core.gateway import LLMGateway
 from core.mcp_client import MCPToolClient
 from core.rag import HybridRetriever, InMemoryChunkStore
 from core.workflow_config import ToolStepConfig, WorkflowConfig
-from core.workflow_engine import WorkflowEngine, create_sqlite_checkpointer
+from core.workflow_engine import WorkflowEngine, create_checkpointer
 from services.legacy_erp import LegacyERPService, seed_legacy_erp
 from services.legacy_erp.db import get_erp_session_factory
 from services.legacy_erp.models import ERPBase
@@ -100,7 +100,7 @@ def _setup_dependencies(tmp_path: Path) -> tuple[LegacyERPService, HybridRetriev
 def test_auto_approve_low_value_request(tmp_path: Path) -> None:
     """Low-value request runs straight to COMPLETED and creates a draft PO."""
     erp_service, retriever, gateway = _setup_dependencies(tmp_path)
-    checkpointer = create_sqlite_checkpointer(tmp_path / "checkpoints.db")
+    checkpointer = create_checkpointer("memory")
     engine = WorkflowEngine(
         _build_procurement_config(),
         retriever=retriever,
@@ -130,7 +130,7 @@ def test_auto_approve_low_value_request(tmp_path: Path) -> None:
 def test_pause_and_resume_after_simulated_restart(tmp_path: Path) -> None:
     """Blueprint check: paused high-value run resumes cleanly on a new WorkflowEngine instance."""
     erp_service, retriever, gateway = _setup_dependencies(tmp_path)
-    db_path = tmp_path / "checkpoints.db"
+    shared_checkpointer = create_checkpointer("memory")
     config = _build_procurement_config()
     mcp_clients = {"erp": MCPToolClient(create_erp_mcp(erp_service))}
 
@@ -139,7 +139,7 @@ def test_pause_and_resume_after_simulated_restart(tmp_path: Path) -> None:
         retriever=retriever,
         gateway=gateway,
         mcp_clients=mcp_clients,
-        checkpointer=create_sqlite_checkpointer(db_path),
+        checkpointer=shared_checkpointer,
     )
 
     paused = engine_before_restart.start_run(
@@ -160,13 +160,13 @@ def test_pause_and_resume_after_simulated_restart(tmp_path: Path) -> None:
         for po in erp_service.list_vendor_pos("VND-1001")
     )
 
-    # Simulate service restart with a brand-new WorkflowEngine pointing to the same SQLite DB.
+    # Simulate service restart with a brand-new WorkflowEngine sharing the checkpointer.
     engine_after_restart = WorkflowEngine(
         config,
         retriever=retriever,
         gateway=gateway,
         mcp_clients=mcp_clients,
-        checkpointer=create_sqlite_checkpointer(db_path),
+        checkpointer=shared_checkpointer,
     )
 
     resumed = engine_after_restart.resume_run(
@@ -192,7 +192,7 @@ def test_reject_paused_run_skips_execution(tmp_path: Path) -> None:
         retriever=retriever,
         gateway=gateway,
         mcp_clients={"erp": MCPToolClient(create_erp_mcp(erp_service))},
-        checkpointer=create_sqlite_checkpointer(tmp_path / "checkpoints.db"),
+        checkpointer=create_checkpointer("memory"),
     )
 
     paused = engine.start_run(

@@ -14,7 +14,7 @@ from core.db import Base, get_session_factory
 from core.gateway import LLMGateway
 from core.mcp_client import MCPToolClient
 from core.rag import HybridRetriever, InMemoryChunkStore
-from core.workflow_engine import create_sqlite_checkpointer
+from core.workflow_engine import create_checkpointer
 from services.api import create_app
 from services.governance import AuditLogger, issue_token
 from services.legacy_erp import LegacyERPService, seed_legacy_erp
@@ -75,7 +75,7 @@ def _build_test_client(tmp_path: Path) -> tuple[TestClient, Settings]:
             "erp": MCPToolClient(create_erp_mcp(erp_service)),
             "it_change": MCPToolClient(create_it_change_mcp()),
         },
-        checkpointer=create_sqlite_checkpointer(tmp_path / "checkpoints.db"),
+        checkpointer=create_checkpointer("memory"),
     )
     runner.seed_policies()
 

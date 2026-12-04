@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from dataclasses import dataclass, field
@@ -9,7 +10,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from pypdf import PdfReader
-from sqlalchemy import or_, select
+from sqlalchemy import cast, or_, select
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.gateway import LLMGateway
@@ -18,6 +20,7 @@ from core.tracing import TraceSession
 
 _HEADER_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass
@@ -261,22 +264,26 @@ class PgVectorChunkStore:
         department: str | None = None,
         limit: int = 20,
     ) -> tuple[list[ChunkRecord], list[ChunkRecord]]:
+        roles_col = cast(DocumentChunk.allowed_roles, JSONB)
         role_filter = or_(
-            DocumentChunk.allowed_roles.contains([role]),
-            DocumentChunk.allowed_roles.contains(["*"]),
+            roles_col.contains([role]),
+            roles_col.contains(["*"]),
         )
         filters = [role_filter]
         if department is not None:
             filters.append(DocumentChunk.department == department)
 
         with self._session_factory() as session:
-            vec_stmt = (
-                select(DocumentChunk)
-                .where(*filters, DocumentChunk.embedding.is_not(None))
-                .order_by(DocumentChunk.embedding.cosine_distance(query_embedding))
-                .limit(limit)
-            )
-            vector_rows = session.scalars(vec_stmt).all()
+            if query_embedding:
+                vec_stmt = (
+                    select(DocumentChunk)
+                    .where(*filters, DocumentChunk.embedding.is_not(None))
+                    .order_by(DocumentChunk.embedding.cosine_distance(query_embedding))
+                    .limit(limit)
+                )
+                vector_rows = session.scalars(vec_stmt).all()
+            else:
+                vector_rows = []
 
             tokens = _tokenize(query)
             if tokens:
@@ -298,9 +305,20 @@ class PgVectorChunkStore:
 class HybridRetriever:
     """Coordinates document ingestion, role-filtered RRF retrieval, and reranking."""
 
-    def __init__(self, gateway: LLMGateway, store: ChunkStore) -> None:
+    def __init__(
+        self,
+        gateway: LLMGateway,
+        store: ChunkStore,
+        *,
+        keyword_fallback_on_embed_error: bool | None = None,
+    ) -> None:
         self.gateway = gateway
         self.store = store
+        self.keyword_fallback_on_embed_error = (
+            gateway.settings.rag_keyword_fallback_on_embed_error
+            if keyword_fallback_on_embed_error is None
+            else keyword_fallback_on_embed_error
+        )
 
     def ingest(
         self,
@@ -345,12 +363,25 @@ class HybridRetriever:
         """Retrieve role-authorized chunks using RRF hybrid fusion and lightweight reranking."""
 
         def _run() -> list[ChunkRecord]:
-            query_embedding = self.gateway.embed(
-                [query],
-                department=department or "general",
-                workflow="rag_retrieve",
-                trace=trace,
-            )[0]
+            try:
+                query_embedding = self.gateway.embed(
+                    [query],
+                    department=department or "general",
+                    workflow="rag_retrieve",
+                    trace=trace,
+                )[0]
+            except Exception as exc:
+                if not self.keyword_fallback_on_embed_error:
+                    raise
+                _LOGGER.warning(
+                    "Embedding failed during retrieval; falling back to keyword-only search "
+                    "(role=%s, department=%s, error=%s: %s)",
+                    role,
+                    department,
+                    type(exc).__name__,
+                    exc,
+                )
+                query_embedding = []
 
             vector_hits, keyword_hits = self.store.search_candidates(
                 query,
