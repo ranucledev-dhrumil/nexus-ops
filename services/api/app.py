@@ -1,7 +1,6 @@
 """FastAPI governance API with JWT Bearer auth, RBAC, and PII-masked audit logging."""
 
 import time
-from pathlib import Path
 from typing import Annotated, Any
 
 import jwt
@@ -16,7 +15,7 @@ from core.gateway import LLMGateway
 from core.mcp_client import MCPToolClient
 from core.rag import HybridRetriever, PgVectorChunkStore
 from core.tracing import Tracer
-from core.workflow_engine import create_sqlite_checkpointer
+from core.workflow_engine import create_checkpointer
 from services.governance import (
     AuditLogger,
     OpsTracker,
@@ -66,7 +65,7 @@ class DevTokenBody(BaseModel):
 
 def _build_default_dependencies(
     settings: Settings,
-) -> tuple[WorkflowRunner, AuditLogger]:
+) -> tuple[WorkflowRunner, AuditLogger, OpsTracker]:
     session_factory = get_session_factory(create_db_engine(settings.database_url))
     erp_session_factory = get_erp_session_factory(create_erp_engine())
     gateway = LLMGateway(settings=settings)
@@ -81,10 +80,11 @@ def _build_default_dependencies(
         gateway=gateway,
         mcp_clients=mcp_clients,
         tracer=Tracer(settings),
-        checkpointer=create_sqlite_checkpointer(Path(".nexusops_checkpoints.db")),
+        checkpointer=create_checkpointer("postgres", database_url=settings.database_url),
     )
     audit_logger = AuditLogger(session_factory)
-    return runner, audit_logger
+    ops_tracker = OpsTracker(session_factory)
+    return runner, audit_logger, ops_tracker
 
 
 def create_app(
@@ -97,13 +97,14 @@ def create_app(
     """Create and configure the NexusOps FastAPI governance application."""
     cfg = settings or get_settings()
     if runner is None or audit_logger is None:
-        default_runner, default_audit = _build_default_dependencies(cfg)
+        default_runner, default_audit, default_ops = _build_default_dependencies(cfg)
         active_runner = runner or default_runner
         active_audit = audit_logger or default_audit
+        active_ops = ops_tracker or default_ops
     else:
         active_runner = runner
         active_audit = audit_logger
-    active_ops = ops_tracker or OpsTracker()
+        active_ops = ops_tracker or OpsTracker()
 
     app = FastAPI(title="NexusOps Governance API", version="0.1.0")
     app.add_middleware(
