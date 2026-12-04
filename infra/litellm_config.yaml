@@ -13,6 +13,7 @@ model_list:
     litellm_params:
       model: nvidia_nim/nvidia/nemotron-3.5-embed-1b
       api_key: os.environ/NVIDIA_API_KEY
+      input_type: query
 
 router_settings:
   fallbacks:
