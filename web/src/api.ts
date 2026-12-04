@@ -64,6 +64,24 @@ export interface RagChunk {
   score: number;
 }
 
+export interface WorkflowFieldSpec {
+  name: string;
+  label: string;
+  field_type: "number" | "text";
+  required: boolean;
+  default: string | number;
+}
+
+export interface WorkflowDetail {
+  workflow_id: string;
+  name: string;
+  department: string;
+  allowed_roles: string[];
+  approver_role: string;
+  approval_amount_threshold: number | null;
+  input_fields: WorkflowFieldSpec[];
+}
+
 async function requestJson<T>(
   path: string,
   options: RequestInit = {},
@@ -126,6 +144,16 @@ export async function resumeWorkflow(
       method: "POST",
       body: JSON.stringify({ run_id: runId, approved, comment }),
     },
+    token
+  );
+}
+
+export async function getWorkflows(
+  token: string
+): Promise<{ workflows: string[]; details: WorkflowDetail[] }> {
+  return requestJson<{ workflows: string[]; details: WorkflowDetail[] }>(
+    "/workflows",
+    { method: "GET" },
     token
   );
 }

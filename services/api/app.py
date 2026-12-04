@@ -1,5 +1,6 @@
 """FastAPI governance API with JWT Bearer auth, RBAC, and PII-masked audit logging."""
 
+import re
 import time
 from typing import Annotated, Any
 
@@ -15,6 +16,7 @@ from core.gateway import LLMGateway
 from core.mcp_client import MCPToolClient
 from core.rag import HybridRetriever, PgVectorChunkStore
 from core.tracing import Tracer
+from core.workflow_config import WorkflowConfig
 from core.workflow_engine import create_checkpointer
 from services.governance import (
     AuditLogger,
@@ -30,6 +32,52 @@ from services.mcp_servers import create_erp_mcp, create_it_change_mcp
 from services.workflows import WorkflowRunner
 
 _bearer_scheme = HTTPBearer(auto_error=False)
+_TEMPLATE_VAR_RE = re.compile(r"\{([a-zA-Z0-9_]+)\}")
+
+_DEFAULT_FIELD_VALUES: dict[str, Any] = {
+    "vendor_id": "VND-1001",
+    "erp_dept": "FIN",
+    "amount": 150000,
+    "service_name": "payments-api",
+    "description": "",
+}
+
+
+def _infer_input_fields(cfg: WorkflowConfig) -> list[dict[str, Any]]:
+    """Infer dynamic UI form fields from a WorkflowConfig's tool mappings and query template."""
+    seen: list[str] = []
+
+    def _add(key: str) -> None:
+        if not key or key.isupper() or key in seen:
+            return
+        seen.append(key)
+
+    for step in cfg.lookup_tools:
+        for val in step.arg_mapping.values():
+            _add(val)
+    if cfg.execute_tool is not None:
+        for val in cfg.execute_tool.arg_mapping.values():
+            _add(val)
+    for var in _TEMPLATE_VAR_RE.findall(cfg.policy_query_template):
+        if var != "department":
+            _add(var)
+
+    fields: list[dict[str, Any]] = []
+    for name in seen:
+        field_type = "number" if name == "amount" else "text"
+        default: Any = _DEFAULT_FIELD_VALUES.get(name, "")
+        if name == "amount" and cfg.approval_amount_threshold is not None:
+            default = round(cfg.approval_amount_threshold * 1.5, 2)
+        fields.append(
+            {
+                "name": name,
+                "label": name.replace("_", " ").title(),
+                "field_type": field_type,
+                "required": True,
+                "default": default,
+            }
+        )
+    return fields
 
 
 class StartWorkflowBody(BaseModel):
@@ -138,9 +186,24 @@ def create_app(
     @app.get("/workflows")
     def list_workflows(
         claims: Annotated[TokenClaims, Depends(get_current_claims)],
-    ) -> dict[str, list[str]]:
+    ) -> dict[str, Any]:
         _ = claims
-        return {"workflows": active_runner.list_workflows()}
+        workflow_ids = active_runner.list_workflows()
+        details = []
+        for wf_id in workflow_ids:
+            wf_cfg = active_runner.get_config(wf_id)
+            details.append(
+                {
+                    "workflow_id": wf_cfg.workflow_id,
+                    "name": wf_cfg.name,
+                    "department": wf_cfg.department,
+                    "allowed_roles": wf_cfg.allowed_roles,
+                    "approver_role": wf_cfg.approver_role,
+                    "approval_amount_threshold": wf_cfg.approval_amount_threshold,
+                    "input_fields": _infer_input_fields(wf_cfg),
+                }
+            )
+        return {"workflows": workflow_ids, "details": details}
 
     @app.post("/workflows/{workflow_id}/start")
     def start_workflow(

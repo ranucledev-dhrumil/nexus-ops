@@ -274,3 +274,24 @@ def test_ops_tracker_persists_metrics_and_alerts_across_instances() -> None:
     assert metrics["avg_latency_ms"] == 15.0
     assert metrics["runs_by_workflow"] == {"procurement": 1}
     assert any(a["code"] == "OVERRIDE_RATE_HIGH" for a in metrics["alerts"])
+
+
+def test_get_workflows_returns_dynamic_details(tmp_path: Path) -> None:
+    """GET /workflows returns backward-compatible IDs plus dynamic input_fields metadata."""
+    client = _build_client(tmp_path)
+    fin_headers = _dev_auth(client, "fin-1", "FINANCE", "finance")
+
+    resp = client.get("/workflows", headers=fin_headers)
+    assert resp.status_code == 200
+    data = resp.json()
+
+    assert set(data["workflows"]) >= {"procurement", "it_change", "ops_vendor_order"}
+    by_id = {item["workflow_id"]: item for item in data["details"]}
+
+    ops_fields = {f["name"]: f for f in by_id["ops_vendor_order"]["input_fields"]}
+    assert set(ops_fields.keys()) == {"vendor_id", "amount", "description"}
+    assert ops_fields["amount"]["field_type"] == "number"
+    assert "OPS" not in ops_fields
+
+    it_fields = {f["name"]: f for f in by_id["it_change"]["input_fields"]}
+    assert set(it_fields.keys()) == {"service_name", "description"}
