@@ -107,6 +107,7 @@ def test_aws_terraform_hcl_validates_and_enforces_private_rds() -> None:
     assert len(tf_files) >= 6
 
     resources_by_type: dict[str, list[dict[str, object]]] = {}
+    named_resources: dict[tuple[str, str], dict[str, object]] = {}
     for tf_file in tf_files:
         raw = tf_file.read_text(encoding="utf-8")
         assert "nvapi-" not in raw.lower()
@@ -117,8 +118,9 @@ def test_aws_terraform_hcl_validates_and_enforces_private_rds() -> None:
         for block in parsed.get("resource", []):
             for rtype, rmap in block.items():
                 clean_type = rtype.strip('"')
-                for _rname, rbody in rmap.items():
+                for rname, rbody in rmap.items():
                     resources_by_type.setdefault(clean_type, []).append(rbody)
+                    named_resources[(clean_type, rname.strip('"'))] = rbody
 
     assert len(resources_by_type.get("aws_vpc", [])) == 1
     assert len(resources_by_type.get("aws_ecs_cluster", [])) == 1
@@ -130,6 +132,17 @@ def test_aws_terraform_hcl_validates_and_enforces_private_rds() -> None:
     for rds in rds_instances:
         assert rds["publicly_accessible"] is False
         assert rds["storage_encrypted"] is True
+
+    api_task = named_resources[("aws_ecs_task_definition", "api")]
+    api_container_defs = str(api_task["container_definitions"])
+    assert "DATABASE_URL" in api_container_defs
+    assert "aws_secretsmanager_secret.nexusops_db_credentials.arn" in api_container_defs
+    assert "ERP_DATABASE_URL" in api_container_defs
+    assert "aws_secretsmanager_secret.erp_db_credentials.arn" in api_container_defs
+    assert "NEXUSOPS_RDS_ENDPOINT" in api_container_defs
+    assert "aws_db_instance.nexusops.endpoint" in api_container_defs
+    assert "ERP_RDS_ENDPOINT" in api_container_defs
+    assert "aws_db_instance.legacy_erp.endpoint" in api_container_defs
 
 
 def test_optional_terraform_cli_validate() -> None:
