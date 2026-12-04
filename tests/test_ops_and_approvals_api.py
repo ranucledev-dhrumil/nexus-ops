@@ -226,3 +226,51 @@ def test_ops_tracker_persists_pending_approvals_across_instances() -> None:
         latency_ms=8.0,
     )
     assert OpsTracker(session_factory).list_pending_approvals() == []
+
+
+def test_ops_tracker_persists_metrics_and_alerts_across_instances() -> None:
+    """OpsEvent DB table preserves counters, override_rate, and alerts across instances."""
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    session_factory = get_session_factory(engine)
+    gateway = LLMGateway(settings=Settings(_env_file=None), client=FakeOpenAIClient())
+
+    tracker_before = OpsTracker(session_factory)
+    tracker_before.record_run_start(
+        run_id="ops-db-1",
+        workflow_id="procurement",
+        department="finance",
+        status="AWAITING_APPROVAL",
+        risk_level="HIGH",
+        risk_reasons=["Amount exceeds threshold"],
+        approver_role="FINANCE_MANAGER",
+        request={"amount": 150000.0},
+        latency_ms=20.0,
+    )
+    tracker_before.record_failure(workflow_id="it_change", department="it")
+    tracker_before.record_run_resume(
+        run_id="ops-db-1",
+        workflow_id="procurement",
+        department="finance",
+        status="REJECTED",
+        approved=False,
+        reviewer="mgr-1",
+        comment="Rejected",
+        latency_ms=10.0,
+    )
+
+    tracker_after = OpsTracker(session_factory)
+    metrics = tracker_after.get_metrics(gateway, override_threshold=0.25)
+
+    assert metrics["total_runs"] == 1
+    assert metrics["failures"] == 1
+    assert metrics["reviewed_runs"] == 1
+    assert metrics["human_overrides"] == 1
+    assert metrics["override_rate"] == 1.0
+    assert metrics["avg_latency_ms"] == 15.0
+    assert metrics["runs_by_workflow"] == {"procurement": 1}
+    assert any(a["code"] == "OVERRIDE_RATE_HIGH" for a in metrics["alerts"])

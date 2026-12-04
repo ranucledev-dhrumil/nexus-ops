@@ -15,7 +15,7 @@ from core.config import Settings, get_settings
 from core.db import Base, create_db_engine, get_session_factory
 from core.gateway import LLMGateway
 from core.mcp_client import MCPToolClient
-from core.models import DocumentChunk
+from core.models import DocumentChunk, OpsEvent
 from core.rag import ChunkRecord, HybridRetriever, InMemoryChunkStore, PgVectorChunkStore
 from core.workflow_engine import create_checkpointer, to_psycopg_conninfo
 from services.governance import OpsTracker
@@ -194,4 +194,53 @@ def test_pgvector_store_role_isolation_in_postgres() -> None:
     finally:
         with session_factory() as session:
             session.execute(delete(DocumentChunk).where(DocumentChunk.id.in_(inserted_ids)))
+            session.commit()
+
+
+def test_ops_metrics_survive_restart_in_postgres() -> None:
+    """OpsEvent rows persist across brand-new OpsTracker instances in real PostgreSQL."""
+    db_url = _get_reachable_postgres_url()
+    pg_engine = create_db_engine(db_url)
+    Base.metadata.create_all(pg_engine)
+    session_factory = get_session_factory(pg_engine)
+
+    run_id = f"pg-ops-{uuid4().hex[:8]}"
+    gateway = LLMGateway(
+        settings=Settings(_env_file=None, database_url=db_url),
+        client=_FakeOpenAIClient(),
+    )
+
+    try:
+        tracker1 = OpsTracker(session_factory)
+        tracker1.record_run_start(
+            run_id=run_id,
+            workflow_id="procurement",
+            department="finance",
+            status="AWAITING_APPROVAL",
+            risk_level="HIGH",
+            risk_reasons=["Amount exceeds threshold"],
+            approver_role="FINANCE_MANAGER",
+            request={"amount": 150000.0},
+            latency_ms=12.0,
+        )
+        tracker1.record_run_resume(
+            run_id=run_id,
+            workflow_id="procurement",
+            department="finance",
+            status="REJECTED",
+            approved=False,
+            reviewer="FIN_MGR",
+            comment="Rejected in Postgres ops test",
+            latency_ms=8.0,
+        )
+
+        tracker2 = OpsTracker(session_factory)
+        metrics = tracker2.get_metrics(gateway, override_threshold=0.25)
+        assert metrics["total_runs"] >= 1
+        assert metrics["reviewed_runs"] >= 1
+        assert metrics["human_overrides"] >= 1
+        assert any(a["code"] == "OVERRIDE_RATE_HIGH" for a in metrics["alerts"])
+    finally:
+        with session_factory() as session:
+            session.execute(delete(OpsEvent).where(OpsEvent.run_id == run_id))
             session.commit()
