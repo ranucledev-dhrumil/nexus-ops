@@ -2,7 +2,7 @@
 
 ## 1. Local Full Stack (One-Command Docker Compose)
 
-Ensure `.env` is populated from `.env.example` (with your `NVIDIA_API_KEY`), then run:
+Ensure `.env` is populated from `.env.example` (with your `LLM_PROVIDER_API_KEY`), then run:
 
 ```bash
 docker compose -f infra/docker-compose.yml up --build
@@ -27,4 +27,4 @@ terraform validate
 
 1. Push built `api` and `web` images to ECR and pass `-var api_image=... -var web_image=...`.
 2. Run `terraform plan` and `terraform apply`.
-3. Populate the created AWS Secrets Manager secrets (`nvidia_api_key`, `litellm_master_key`, `jwt_secret`, and DB credentials) before starting ECS tasks.
+3. Populate the created AWS Secrets Manager secrets (`llm_provider_api_key`, `litellm_master_key`, `jwt_secret`, and DB credentials) before starting ECS tasks.

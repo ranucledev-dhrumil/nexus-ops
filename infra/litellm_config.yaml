@@ -2,17 +2,17 @@ model_list:
   - model_name: nexus-fast
     litellm_params:
       model: nvidia_nim/nvidia/nemotron-3.5-bolt-e4b
-      api_key: os.environ/NVIDIA_API_KEY
+      api_key: os.environ/LLM_PROVIDER_API_KEY
 
   - model_name: nexus-reasoning
     litellm_params:
       model: nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b
-      api_key: os.environ/NVIDIA_API_KEY
+      api_key: os.environ/LLM_PROVIDER_API_KEY
 
   - model_name: nexus-embed
     litellm_params:
       model: nvidia_nim/nvidia/nemotron-3.5-embed-1b
-      api_key: os.environ/NVIDIA_API_KEY
+      api_key: os.environ/LLM_PROVIDER_API_KEY
       input_type: query
 
 router_settings:

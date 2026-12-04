@@ -37,7 +37,7 @@ services:
       - ./litellm_config.yaml:/app/config.yaml:ro
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     environment:
-      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      LLM_PROVIDER_API_KEY: ${LLM_PROVIDER_API_KEY:-}
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-nexusops-local}
       LITELLM_LOCAL_MODEL_COST_MAP: "True"
     healthcheck:

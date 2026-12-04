@@ -15,7 +15,7 @@ def test_settings_defaults(monkeypatch) -> None:
         "DATABASE_URL",
         "LITELLM_BASE_URL",
         "LITELLM_API_KEY",
-        "NVIDIA_API_KEY",
+        "LLM_PROVIDER_API_KEY",
         "FAST_MODEL",
         "REASONING_MODEL",
         "EMBEDDING_MODEL",
@@ -30,7 +30,7 @@ def test_settings_defaults(monkeypatch) -> None:
     assert settings.database_url == "postgresql+psycopg://nexusops:nexusops@localhost:5432/nexusops"
     assert settings.litellm_base_url == "http://localhost:4000"
     assert settings.litellm_api_key == "sk-nexusops-local"
-    assert settings.nvidia_api_key is None
+    assert settings.llm_provider_api_key is None
     assert settings.fast_model == "nexus-fast"
     assert settings.reasoning_model == "nexus-reasoning"
     assert settings.embedding_model == "nexus-embed"
@@ -62,7 +62,7 @@ def test_litellm_config_valid_yaml() -> None:
     assert {"nexus-fast", "nexus-reasoning", "nexus-embed"} <= model_names
 
     for entry in data["model_list"]:
-        assert entry["litellm_params"]["api_key"] == "os.environ/NVIDIA_API_KEY"
+        assert entry["litellm_params"]["api_key"] == "os.environ/LLM_PROVIDER_API_KEY"
 
     router = data["router_settings"]
     assert router["fallbacks"] == [{"nexus-reasoning": ["nexus-fast"]}]

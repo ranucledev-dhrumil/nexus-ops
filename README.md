@@ -32,7 +32,7 @@ NexusOps is a governed procurement and IT-change automation hub built on two com
 
 ## Quick Start — Option 1: One-Command Docker Compose (Full Stack)
 
-1. Copy the environment template and set your `NVIDIA_API_KEY`:
+1. Copy the environment template and set your `LLM_PROVIDER_API_KEY`:
    ```bash
    cp .env.example .env
    ```
@@ -49,7 +49,7 @@ NexusOps is a governed procurement and IT-change automation hub built on two com
 
 ## Quick Start — Option 2: Local Dev Mode (Backend + Frontend)
 
-1. Copy `.env.example` to `.env` and set `NVIDIA_API_KEY`:
+1. Copy `.env.example` to `.env` and set `LLM_PROVIDER_API_KEY`:
    ```bash
    cp .env.example .env
    ```
