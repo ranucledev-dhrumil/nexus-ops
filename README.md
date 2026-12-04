@@ -32,14 +32,19 @@ NexusOps is a governed procurement and IT-change automation hub built on two com
 
 ## Quick Start — Option 1: One-Command Docker Compose (Full Stack)
 
-1. Copy the environment template and set your `LLM_PROVIDER_API_KEY`:
+1. *(Optional, required only for live LLM calls)* Copy the environment template and set your `LLM_PROVIDER_API_KEY`:
    ```bash
    cp .env.example .env
    ```
-2. Build and start all services in the background (`web`, `api`, `keycloak`, `litellm`, plus `postgres` and `erp_postgres` isolated on `private_net` with no host ports exposed). Pass `--env-file .env` so Compose reads the root `.env` instead of `infra/.env`:
-   ```bash
-   docker compose --env-file .env -f infra/docker-compose.yml up -d --build
-   ```
+2. Build and start all services in the background (`web`, `api`, `keycloak`, `litellm`, plus `postgres` and `erp_postgres` isolated on `private_net` with no host ports exposed).
+   - **With `.env`:**
+     ```bash
+     docker compose --env-file .env -f infra/docker-compose.yml up -d --build
+     ```
+   - **Without `.env` (uses built-in defaults / offline fallback):**
+     ```bash
+     docker compose -f infra/docker-compose.yml up -d --build
+     ```
    *(Note: `api` and `web` wait ~45–60s for `litellm` to pass its startup healthcheck before becoming `Up`.)*
 3. Open the services:
    - **Web Dashboard:** `http://localhost:3001`
@@ -77,22 +82,23 @@ NexusOps is a governed procurement and IT-change automation hub built on two com
 ## Managing Containers (Stop, Reset & Restart)
 
 - **Stop containers (keeps database data):**
-  - Full stack:
+  - Full stack (with or without `--env-file .env`):
     ```bash
-    docker compose --env-file .env -f infra/docker-compose.yml down
+    docker compose -f infra/docker-compose.yml down
     ```
   - Dev infra:
     ```bash
-    docker compose --env-file .env -f infra/docker-compose.dev.yml down
+    docker compose -f infra/docker-compose.dev.yml down
     ```
 - **Completely delete containers + volumes and start fresh:**
-  - Full stack:
+  - Full stack (with `.env` / without `.env`):
     ```bash
     docker compose --env-file .env -f infra/docker-compose.yml down -v && docker compose --env-file .env -f infra/docker-compose.yml up -d --build
+    docker compose -f infra/docker-compose.yml down -v && docker compose -f infra/docker-compose.yml up -d --build
     ```
   - Dev infra:
     ```bash
-    docker compose --env-file .env -f infra/docker-compose.dev.yml down -v && docker compose --env-file .env -f infra/docker-compose.dev.yml up -d
+    docker compose -f infra/docker-compose.dev.yml down -v && docker compose -f infra/docker-compose.dev.yml up -d
     ```
 - **Detached mode & logs:**
   - `-d` runs containers in the background so your terminal stays free.
